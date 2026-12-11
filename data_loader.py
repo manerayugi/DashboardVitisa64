@@ -43,6 +43,7 @@ def _clean_registration_df(df_reg):
     - เบอร์ติดต่อ: ตัด ".0" ที่ติดมาจาก Google Sheets ตีความเป็นตัวเลข, ลบอักขระที่ไม่ใช่ตัวเลข,
       แล้วเติม 0 ข้างหน้าให้ครบ 10 หลัก เพื่อให้เทียบกับเบอร์ที่ผู้ใช้กรอกตอน login ได้ตรงกันเป๊ะ
     - ชื่อ_นามสกุล: รวมช่องว่างซ้ำและตัดช่องว่างหัวท้าย เพื่อให้ match กับชื่อในฟอร์มบันทึกผลได้แม่นยำ
+    - ประทับเวลา: แปลงเป็น datetime ใช้ตัดคนที่สมัครหลังโครงการจบออกจากโครงการนั้น (ดู projects.filter_registration)
     """
     if 'เบอร์ติดต่อ' in df_reg.columns:
         df_reg['เบอร์ติดต่อ'] = df_reg['เบอร์ติดต่อ'].astype(str).str.replace(r'\.0$', '', regex=True)
@@ -50,6 +51,9 @@ def _clean_registration_df(df_reg):
 
     if 'ชื่อ_นามสกุล' in df_reg.columns:
         df_reg['ชื่อ_นามสกุล'] = df_reg['ชื่อ_นามสกุล'].astype(str).str.replace(r'\s+', ' ', regex=True).str.strip()
+
+    if 'ประทับเวลา' in df_reg.columns:
+        df_reg['ประทับเวลา'] = pd.to_datetime(df_reg['ประทับเวลา'], dayfirst=True, errors='coerce')
 
 
 def _clean_log_df(df_log):
@@ -61,15 +65,14 @@ def _clean_log_df(df_log):
         df_log['วันที่ปฏิบัติ'] = pd.to_datetime(df_log['วันที่ปฏิบัติ'], format='%d/%m/%Y', errors='coerce')
 
 
-def check_user_exists(df_reg, phone_number):
-    """ตรวจสอบเบอร์โทรศัพท์ตอน login ว่าตรงกับผู้ลงทะเบียนคนใดหรือไม่
+def find_users_by_phone(df_reg, phone_number):
+    """หาชื่อผู้ลงทะเบียนทุกคนที่ใช้เบอร์นี้ (ตอน login)
 
-    คืนค่า (True, ชื่อ_นามสกุล) ถ้าพบ, มิฉะนั้นคืนค่า (False, None)
+    1 เบอร์อาจมีหลายชื่อได้ (เช่น ครอบครัวใช้เบอร์ร่วมกัน) จึงคืนทุกชื่อแบบไม่ซ้ำ เรียงตามลำดับที่สมัคร
+    ส่วนคนเดิมที่สมัครซ้ำด้วยชื่อ+เบอร์เดิม (เช่น สมัครโครงการใหม่) จะได้ชื่อเดียว คืนค่า list ว่างถ้าไม่พบ
     """
     if df_reg.empty or 'เบอร์ติดต่อ' not in df_reg.columns:
-        return False, None
+        return []
 
     match = df_reg[df_reg['เบอร์ติดต่อ'] == phone_number]
-    if not match.empty:
-        return True, match.iloc[0]['ชื่อ_นามสกุล']
-    return False, None
+    return match['ชื่อ_นามสกุล'].drop_duplicates().tolist()

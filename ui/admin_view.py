@@ -17,7 +17,7 @@ def _collect_all_usernames(df_reg, df_log):
     return all_users
 
 
-def _build_summary_table(df_log, all_users):
+def _build_summary_table(df_log, all_users, as_of_date):
     """สร้างตารางสรุปสถิติรายบุคคล 1 แถวต่อ 1 คน สำหรับตาราง Admin"""
     summary_data = []
     cert_achievers = 0
@@ -25,7 +25,7 @@ def _build_summary_table(df_log, all_users):
     for user in all_users:
         if str(user).strip() == "":
             continue
-        user_stats = stats.calculate_user_stats(df_log, user)
+        user_stats = stats.calculate_user_stats(df_log, user, as_of_date)
         if user_stats['is_certified']:
             cert_achievers += 1
 
@@ -73,15 +73,15 @@ def _render_summary_table(summary_data, monthly_table):
     )
 
 
-def admin_dashboard(df_reg, df_log):
+def admin_dashboard(df_reg, df_log, as_of_date):
     """แดชบอร์ดภาพรวมโครงการ: จำนวนคนลงทะเบียน/เริ่มปฏิบัติ/ผ่านเกณฑ์ และตารางสถิติรายคนทั้งหมด"""
     st.header("👑 Admin Dashboard: ภาพรวมโครงการ")
     admin_stats = stats.calculate_admin_stats(df_log)
     total_registered = len(df_reg['ชื่อ_นามสกุล'].dropna().unique()) if not df_reg.empty else 0
 
     all_users = _collect_all_usernames(df_reg, df_log)
-    summary_data, cert_achievers = _build_summary_table(df_log, all_users)
-    monthly_table = stats.calculate_users_monthly_table(df_log, all_users)
+    summary_data, cert_achievers = _build_summary_table(df_log, all_users, as_of_date)
+    monthly_table = stats.calculate_users_monthly_table(df_log, all_users, as_of_date)
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:

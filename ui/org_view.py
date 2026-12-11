@@ -19,12 +19,12 @@ def _collect_all_companies(df_org_log, df_org_reg):
     return sorted(c for c in companies if str(c).strip())
 
 
-def _build_summary_table(df_org_log, df_org_reg):
+def _build_summary_table(df_org_log, df_org_reg, as_of_date):
     reg_by_company = df_org_reg.set_index('บริษัท')['จำนวนคนสมัคร'].to_dict() if not df_org_reg.empty else {}
 
     summary_data = []
     for company in _collect_all_companies(df_org_log, df_org_reg):
-        company_stats = org_stats.calculate_company_stats(df_org_log, company, reg_by_company.get(company, 0))
+        company_stats = org_stats.calculate_company_stats(df_org_log, company, reg_by_company.get(company, 0), as_of_date)
         summary_data.append({
             'บริษัท': company,
             'สถานะ': '✅ ผ่านเกณฑ์' if company_stats['is_qualified'] else '⏳ กำลังสะสม',
@@ -60,8 +60,8 @@ def _render_monthly_section(actual_df, forecast_df, actual_minutes_col='นา�
         st.dataframe(forecast_df, use_container_width=True, hide_index=True)
 
 
-def _render_company_detail(df_org_log, company_name, registered_people):
-    company_stats = org_stats.calculate_company_stats(df_org_log, company_name, registered_people)
+def _render_company_detail(df_org_log, company_name, registered_people, as_of_date, start_date):
+    company_stats = org_stats.calculate_company_stats(df_org_log, company_name, registered_people, as_of_date)
     st.subheader(f"📅 {company_name}")
 
     c1, c2, c3, c4, c5, c6 = st.columns(6)
@@ -81,26 +81,29 @@ def _render_company_detail(df_org_log, company_name, registered_people):
         st.metric("⏳ ไม่ได้ทำสมาธิมา", format_days_since(company_stats['days_since_last_active']))
 
     active_dates = set(df_org_log[df_org_log['บริษัท'] == company_name]['วันที่ทำ'].dt.date)
-    render_company_calendar(active_dates)
+    render_company_calendar(active_dates, as_of_date.date(), start_date)
 
     st.divider()
-    future_periods = org_stats.default_forecast_periods() if config.SHOW_ORG_FORECAST else []
-    monthly_actual = org_stats.calculate_monthly_actual(df_org_log, company_name, registered_people)
+    future_periods = org_stats.default_forecast_periods(as_of_date) if config.SHOW_ORG_FORECAST else []
+    monthly_actual = org_stats.calculate_monthly_actual(df_org_log, company_name, registered_people, as_of_date)
     monthly_actual = monthly_actual.drop(columns=['บริษัท']) if not monthly_actual.empty else monthly_actual
-    monthly_forecast = org_stats.forecast_monthly(df_org_log, company_name, registered_people, future_periods)
+    monthly_forecast = org_stats.forecast_monthly(df_org_log, company_name, registered_people, future_periods, as_of_date)
     monthly_forecast = monthly_forecast.drop(columns=['บริษัท']) if not monthly_forecast.empty else monthly_forecast
     _render_monthly_section(monthly_actual, monthly_forecast)
 
 
-def org_dashboard(df_org_log, df_org_reg):
-    """แดชบอร์ดภาพรวมองค์กรภายนอก: เกณฑ์ทำต่อเนื่อง 24 วันทำการ (เสาร์-อาทิตย์ไม่ทำไม่ถือว่าขาด)"""
+def org_dashboard(df_org_log, df_org_reg, as_of_date, start_date=None):
+    """แดชบอร์ดภาพรวมองค์กรภายนอก: เกณฑ์ทำต่อเนื่อง 24 วันทำการ (เสาร์-อาทิตย์ไม่ทำไม่ถือว่าขาด)
+
+    as_of_date/start_date = วันอ้างอิงและวันเริ่มของโครงการที่เลือก (ดู projects.py)
+    """
     st.header("🏢 ภาพรวมองค์กรภายนอก")
 
     if df_org_log.empty and df_org_reg.empty:
         st.info("ยังไม่มีข้อมูลจากองค์กรภายนอก")
         return
 
-    org_summary = org_stats.calculate_org_summary(df_org_log, df_org_reg)
+    org_summary = org_stats.calculate_org_summary(df_org_log, df_org_reg, as_of_date)
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         st.metric("🏢 บริษัทที่สมัคร", f"{org_summary['total_companies']:,} บริษัท")
@@ -115,12 +118,12 @@ def org_dashboard(df_org_log, df_org_reg):
     if config.SHOW_ORG_FORECAST:
         st.markdown("**📆 นาทีสะสมรายเดือน แยกตามบริษัท (จริง + พยากรณ์ run-rate)**")
         st.caption("เดือนที่ผ่านมาแล้วคือตัวเลขจริง เดือนที่ยังไม่ถึงเป็นค่าพยากรณ์แบบ run-rate (อัตราการทำจริงเฉลี่ย x วันทำการของเดือนนั้น) เดือน/บริษัทที่ไม่มีข้อมูลแสดงเป็น 0")
-        future_periods = org_stats.default_forecast_periods()
+        future_periods = org_stats.default_forecast_periods(as_of_date)
     else:
         st.markdown("**📆 นาทีสะสมรายเดือน แยกตามบริษัท**")
         st.caption("ตัวเลขจริงที่บันทึกแล้ว เดือน/บริษัทที่ไม่มีข้อมูลแสดงเป็น 0")
         future_periods = []
-    org_monthly_table = org_stats.calculate_org_monthly_table(df_org_log, df_org_reg, future_periods)
+    org_monthly_table = org_stats.calculate_org_monthly_table(df_org_log, df_org_reg, future_periods, as_of_date)
     if org_monthly_table.empty:
         st.caption("ยังไม่มีข้อมูล")
     else:
@@ -129,7 +132,7 @@ def org_dashboard(df_org_log, df_org_reg):
     st.divider()
     st.caption(f"เกณฑ์ความต่อเนื่อง: ทำต่อเนื่อง {config.ORG_STREAK_TARGET} วันทำการ (เสาร์-อาทิตย์ไม่ทำไม่ถือว่าขาด แต่ถ้าทำก็นับรวมด้วย)")
 
-    df_summary = _build_summary_table(df_org_log, df_org_reg)
+    df_summary = _build_summary_table(df_org_log, df_org_reg, as_of_date)
     styled_summary = apply_styles(df_summary, [
         (make_streak_style(config.ORG_STREAK_TARGET), ['ต่อเนื่องสูงสุด (วัน)']),
     ])
@@ -152,4 +155,4 @@ def org_dashboard(df_org_log, df_org_reg):
 
     selected_rows = event.selection.rows if event and event.selection else []
     selected_row = df_summary.iloc[selected_rows[0]] if selected_rows else df_summary.iloc[0]
-    _render_company_detail(df_org_log, selected_row['บริษัท'], selected_row['คนสมัคร'])
+    _render_company_detail(df_org_log, selected_row['บริษัท'], selected_row['คนสมัคร'], as_of_date, start_date)

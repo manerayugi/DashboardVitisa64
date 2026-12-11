@@ -15,20 +15,25 @@ DAY_STYLE_ORG_MISSED = ("#fef2f2", "#ef4444", "#b91c1c", "ขาด")
 DAY_STYLE_ORG_WEEKEND_OFF = ("#f9fafb", "#e5e7eb", "#9ca3af", "วันหยุด")  # เสาร์-อาทิตย์ที่ไม่ได้ทำ ไม่นับว่าขาด
 
 
-def _get_day_style(count, current_date, today_date):
-    """เลือกสีและข้อความของช่องวันตามจำนวนรอบที่ทำ (0-3) และว่าเป็นวันในอดีต/อนาคตหรือไม่"""
+def _in_range(current_date, start_date, as_of_date):
+    """วันนี้อยู่ในช่วงที่ต้องนับหรือไม่ (ตั้งแต่วันเริ่มโครงการ ถึงวันอ้างอิง) วันนอกช่วงไม่ถือว่าขาด"""
+    return (start_date is None or current_date >= start_date) and current_date <= as_of_date
+
+
+def _get_day_style(count, current_date, start_date, as_of_date):
+    """เลือกสีและข้อความของช่องวันตามจำนวนรอบที่ทำ (0-3) และว่าวันนั้นอยู่ในช่วงโครงการหรือไม่"""
     if count >= 3:
         return DAY_STYLE_DONE
     if count in (1, 2):
         bg, border, text = DAY_STYLE_PARTIAL_TEMPLATE
         return bg, border, text, f"ทำ {int(count)} ครั้ง"
-    if current_date <= today_date:
+    if _in_range(current_date, start_date, as_of_date):
         return DAY_STYLE_MISSED
     return (*DAY_STYLE_FUTURE, "")
 
 
-def _render_day_cell(col, day, count, current_date, today_date):
-    bg_color, border_color, text_color, status_text = _get_day_style(count, current_date, today_date)
+def _render_day_cell(col, day, count, current_date, start_date, as_of_date):
+    bg_color, border_color, text_color, status_text = _get_day_style(count, current_date, start_date, as_of_date)
 
     if status_text:
         col.markdown(f"""
@@ -48,15 +53,29 @@ def _render_day_cell(col, day, count, current_date, today_date):
         """, unsafe_allow_html=True)
 
 
-def render_calendar(user_log):
-    """แสดงปฏิทินรายเดือนพร้อมปุ่มเลื่อนเดือนก่อนหน้า/ถัดไป (เก็บเดือน/ปีที่เลือกไว้ใน session_state)"""
-    st.subheader("📅 ปฏิทินการปฏิบัติสมาธิ")
-    latest_date = user_log['วันที่ปฏิบัติ'].max().date() if not user_log.empty else datetime.date.today()
+def _sync_month_state(month_key, year_key, as_of_date, start_date):
+    """ตั้งเดือน/ปีเริ่มต้นของปฏิทินเป็นเดือนของวันอ้างอิงโครงการ
 
-    if 'cal_month' not in st.session_state:
-        st.session_state.cal_month = latest_date.month
-    if 'cal_year' not in st.session_state:
-        st.session_state.cal_year = latest_date.year
+    จำโครงการ (ระบุด้วย start_date ซึ่งไม่ซ้ำกันในแต่ละโครงการ) + เดือนของวันอ้างอิงไว้ด้วย (anchor)
+    ถ้าสลับโครงการ หรือวันอ้างอิงเปลี่ยนเดือน ให้กลับไปเปิดที่เดือนของวันอ้างอิงใหม่
+    ถ้ายังเป็นโครงการเดิม เดือนที่ผู้ใช้กดเลื่อนดูไว้จะคงอยู่ตามเดิม
+    """
+    anchor_key = f'{month_key}_anchor'
+    anchor = (start_date, as_of_date.year, as_of_date.month)
+    if st.session_state.get(anchor_key) != anchor:
+        st.session_state[anchor_key] = anchor
+        st.session_state[year_key], st.session_state[month_key] = as_of_date.year, as_of_date.month
+
+
+def render_calendar(user_log, as_of_date, start_date=None):
+    """แสดงปฏิทินรายเดือนพร้อมปุ่มเลื่อนเดือนก่อนหน้า/ถัดไป (เก็บเดือน/ปีที่เลือกไว้ใน session_state)
+
+    as_of_date/start_date (datetime.date): ช่วงวันของโครงการที่เลือก วันนอกช่วงแสดงเป็นช่องว่าง ไม่ขึ้นว่าขาด
+    """
+    st.subheader("📅 ปฏิทินการปฏิบัติสมาธิ")
+
+    # เปิดที่เดือนของวันอ้างอิงโครงการ (เดือนปัจจุบัน หรือเดือนที่โครงการจบ) ไม่ใช่เดือนที่บันทึกล่าสุด
+    _sync_month_state('cal_month', 'cal_year', as_of_date, start_date)
 
     def prev_month():
         if st.session_state.cal_month == 1:
@@ -96,7 +115,6 @@ def render_calendar(user_log):
     for idx, day_name in enumerate(days_of_week):
         week_cols[idx].markdown(f"<div style='text-align:center; font-weight:600; color:#9ca3af; font-size:12px; margin-bottom:8px;'>{day_name}</div>", unsafe_allow_html=True)
 
-    today_date = datetime.date.today()
     for week in cal:
         day_cols = st.columns(7)
         for idx, day in enumerate(week):
@@ -105,22 +123,22 @@ def render_calendar(user_log):
                 continue
             current_date = datetime.date(st.session_state.cal_year, st.session_state.cal_month, day)
             count = daily_stats.get(current_date, {}).get('Total_Sessions', 0)
-            _render_day_cell(day_cols[idx], day, count, current_date, today_date)
+            _render_day_cell(day_cols[idx], day, count, current_date, start_date, as_of_date)
 
 
-def _get_org_day_style(is_active, current_date, today_date):
+def _get_org_day_style(is_active, current_date, start_date, as_of_date):
     """เลือกสีและข้อความของช่องวันสำหรับปฏิทินองค์กร (ทำ/ไม่ทำ) เสาร์-อาทิตย์ที่ไม่ได้ทำไม่ถือว่าขาด"""
     if is_active:
         return DAY_STYLE_ORG_DONE
-    if current_date > today_date:
+    if not _in_range(current_date, start_date, as_of_date):
         return (*DAY_STYLE_FUTURE, "")
     if current_date.weekday() >= 5:  # 5 = เสาร์, 6 = อาทิตย์
         return DAY_STYLE_ORG_WEEKEND_OFF
     return DAY_STYLE_ORG_MISSED
 
 
-def _render_org_day_cell(col, day, is_active, current_date, today_date):
-    bg_color, border_color, text_color, status_text = _get_org_day_style(is_active, current_date, today_date)
+def _render_org_day_cell(col, day, is_active, current_date, start_date, as_of_date):
+    bg_color, border_color, text_color, status_text = _get_org_day_style(is_active, current_date, start_date, as_of_date)
 
     if status_text:
         col.markdown(f"""
@@ -137,17 +155,15 @@ def _render_org_day_cell(col, day, is_active, current_date, today_date):
         """, unsafe_allow_html=True)
 
 
-def render_company_calendar(active_dates, key_prefix="org_cal"):
+def render_company_calendar(active_dates, as_of_date, start_date=None, key_prefix="org_cal"):
     """ปฏิทินรายเดือนของบริษัท 1 แห่ง (ทำ/ไม่ทำ) ใช้ session_state คนละคีย์กับ render_calendar
     เพื่อไม่ให้ชนกันตอนแท็บ Admin แสดงทั้งปฏิทินส่วนบุคคลและปฏิทินองค์กรพร้อมกัน
+    as_of_date/start_date ใช้เหมือน render_calendar
     """
     month_key, year_key = f'{key_prefix}_month', f'{key_prefix}_year'
-    latest_date = max(active_dates) if active_dates else datetime.date.today()
 
-    if month_key not in st.session_state:
-        st.session_state[month_key] = latest_date.month
-    if year_key not in st.session_state:
-        st.session_state[year_key] = latest_date.year
+    # เปิดที่เดือนของวันอ้างอิงโครงการ เหมือน render_calendar
+    _sync_month_state(month_key, year_key, as_of_date, start_date)
 
     def prev_month():
         if st.session_state[month_key] == 1:
@@ -180,7 +196,6 @@ def render_company_calendar(active_dates, key_prefix="org_cal"):
     for idx, day_name in enumerate(days_of_week):
         week_cols[idx].markdown(f"<div style='text-align:center; font-weight:600; color:#9ca3af; font-size:12px; margin-bottom:8px;'>{day_name}</div>", unsafe_allow_html=True)
 
-    today_date = datetime.date.today()
     for week in cal:
         day_cols = st.columns(7)
         for idx, day in enumerate(week):
@@ -188,4 +203,4 @@ def render_company_calendar(active_dates, key_prefix="org_cal"):
                 day_cols[idx].markdown("<div style='height:64px;'></div>", unsafe_allow_html=True)
                 continue
             current_date = datetime.date(st.session_state[year_key], st.session_state[month_key], day)
-            _render_org_day_cell(day_cols[idx], day, current_date in active_dates, current_date, today_date)
+            _render_org_day_cell(day_cols[idx], day, current_date in active_dates, current_date, start_date, as_of_date)

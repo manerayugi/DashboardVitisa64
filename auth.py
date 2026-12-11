@@ -35,16 +35,17 @@ def login_page():
                 # ทำความสะอาด input เผื่อผู้ใช้พิมพ์มาเป็นเบอร์โทร
                 clean_phone = re.sub(r'\D', '', password_input).zfill(10)
 
-                # 1. เช็คว่าเป็นผู้เข้าร่วมในระบบหรือไม่
-                is_participant, user_name = data_loader.check_user_exists(df_reg, clean_phone)
+                # 1. เช็คว่าเป็นผู้เข้าร่วมในระบบหรือไม่ (1 เบอร์อาจมีหลายชื่อ ให้เลือกชื่อทีหลังใน sidebar)
+                user_names = data_loader.find_users_by_phone(df_reg, clean_phone)
                 
                 # 2. เช็คว่ามีสิทธิ์เป็นแอดมินหรือไม่ (เช็คทั้งแบบดิบๆ และแบบเบอร์โทร)
                 is_admin = (password_input in ADMIN_NUMBERS) or (clean_phone in ADMIN_NUMBERS)
 
-                if is_participant:
+                if user_names:
                     # กรณีเป็นผู้เข้าร่วม (อาจจะเป็นแอดมินหรือไม่ก็ได้)
                     st.session_state["logged_in"] = True
-                    st.session_state["username"] = user_name
+                    st.session_state["user_names"] = user_names
+                    st.session_state["username"] = user_names[0]
                     st.session_state["is_admin"] = is_admin
                     st.rerun()
                 elif is_admin:

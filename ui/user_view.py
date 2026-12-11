@@ -58,10 +58,13 @@ def _render_history_table(user_log):
     st.dataframe(styled_df, use_container_width=True, hide_index=True)
 
 
-def user_dashboard(df_log, target_username):
-    """หน้าแดชบอร์ดของผู้ปฏิบัติ 1 คน (ใช้ทั้งในแท็บส่วนตัว และตอน Admin เลือกดูรายคน)"""
+def user_dashboard(df_log, target_username, as_of_date, start_date=None):
+    """หน้าแดชบอร์ดของผู้ปฏิบัติ 1 คน (ใช้ทั้งในแท็บส่วนตัว และตอน Admin เลือกดูรายคน)
+
+    as_of_date (pd.Timestamp) = วันอ้างอิงของโครงการ, start_date (datetime.date) = วันเริ่มโครงการ (ดู projects.py)
+    """
     st.header(f"สถิติของ: {target_username}")
-    user_stats = stats.calculate_user_stats(df_log, target_username)
+    user_stats = stats.calculate_user_stats(df_log, target_username, as_of_date)
 
     _render_certification_banner(user_stats)
 
@@ -78,7 +81,7 @@ def user_dashboard(df_log, target_username):
         st.metric(label="⏳ ไม่ได้ทำสมาธิมา", value=format_days_since(user_stats['days_since_last_practice']))
 
     st.divider()
-    render_calendar(user_stats['log_data'])
+    render_calendar(user_stats['log_data'], as_of_date.date(), start_date)
 
     st.subheader("📋 ประวัติการบันทึกผล")
     _render_history_table(user_stats['log_data'])
