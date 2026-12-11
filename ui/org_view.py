@@ -84,7 +84,7 @@ def _render_company_detail(df_org_log, company_name, registered_people):
     render_company_calendar(active_dates)
 
     st.divider()
-    future_periods = org_stats.default_forecast_periods()
+    future_periods = org_stats.default_forecast_periods() if config.SHOW_ORG_FORECAST else []
     monthly_actual = org_stats.calculate_monthly_actual(df_org_log, company_name, registered_people)
     monthly_actual = monthly_actual.drop(columns=['บริษัท']) if not monthly_actual.empty else monthly_actual
     monthly_forecast = org_stats.forecast_monthly(df_org_log, company_name, registered_people, future_periods)
@@ -112,9 +112,14 @@ def org_dashboard(df_org_log, df_org_reg):
         st.metric("⏳ ไม่ได้ทำสมาธิมา (รวมทุกบริษัท)", format_days_since(org_summary['days_since_last_active']))
 
     st.divider()
-    st.markdown("**📆 นาทีสะสมรายเดือน แยกตามบริษัท (จริง + พยากรณ์ run-rate)**")
-    st.caption("เดือนที่ผ่านมาแล้วคือตัวเลขจริง เดือนที่ยังไม่ถึงเป็นค่าพยากรณ์แบบ run-rate (อัตราการทำจริงเฉลี่ย x วันทำการของเดือนนั้น) เดือน/บริษัทที่ไม่มีข้อมูลแสดงเป็น 0")
-    future_periods = org_stats.default_forecast_periods()
+    if config.SHOW_ORG_FORECAST:
+        st.markdown("**📆 นาทีสะสมรายเดือน แยกตามบริษัท (จริง + พยากรณ์ run-rate)**")
+        st.caption("เดือนที่ผ่านมาแล้วคือตัวเลขจริง เดือนที่ยังไม่ถึงเป็นค่าพยากรณ์แบบ run-rate (อัตราการทำจริงเฉลี่ย x วันทำการของเดือนนั้น) เดือน/บริษัทที่ไม่มีข้อมูลแสดงเป็น 0")
+        future_periods = org_stats.default_forecast_periods()
+    else:
+        st.markdown("**📆 นาทีสะสมรายเดือน แยกตามบริษัท**")
+        st.caption("ตัวเลขจริงที่บันทึกแล้ว เดือน/บริษัทที่ไม่มีข้อมูลแสดงเป็น 0")
+        future_periods = []
     org_monthly_table = org_stats.calculate_org_monthly_table(df_org_log, df_org_reg, future_periods)
     if org_monthly_table.empty:
         st.caption("ยังไม่มีข้อมูล")
