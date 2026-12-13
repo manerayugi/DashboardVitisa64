@@ -1,4 +1,7 @@
-"""ไฟล์หลัก (Main/Routing): จัดการ session, sidebar, และสลับหน้าจอตามสิทธิ์ผู้ใช้"""
+"""ไฟล์หลัก (Main/Routing): จัดการ session, sidebar, และสลับหน้าจอตามสิทธิ์ผู้ใช้
+
+มี 2 หน้า (st.navigation): แดชบอร์ด (ต้อง Login) และประกาศรายชื่อผู้ผ่านเกณฑ์ (สาธารณะ ดู ui/announcement_view.py)
+"""
 import datetime
 from concurrent.futures import ThreadPoolExecutor
 
@@ -10,6 +13,7 @@ import data_loader
 import org_loader
 import projects
 from ui.admin_view import admin_dashboard
+from ui.announcement_view import announcement_page
 from ui.org_view import org_dashboard
 from ui.user_view import user_dashboard
 
@@ -126,5 +130,13 @@ def main():
         _render_user_tab(df_log, as_of_date, start_date)
 
 
+def run():
+    page = st.navigation([
+        st.Page(main, title="แดชบอร์ด", icon="🧘", default=True),
+        st.Page(announcement_page, title="ประกาศรายชื่อผู้ผ่านเกณฑ์", icon="📜", url_path="certified"),
+    ])
+    page.run()
+
+
 if __name__ == "__main__":
-    main()
+    run()
