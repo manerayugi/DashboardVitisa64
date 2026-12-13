@@ -26,8 +26,12 @@ def style_total_sessions(val):
 
 
 def highlight_certified(val):
-    """ไฮไลต์แถวที่มีสถานะ 'ผ่านเกณฑ์' ในตารางสรุปของ Admin"""
-    return 'color: #047857; font-weight: bold; background-color: #ecfdf5;' if val == '🏆 ผ่านเกณฑ์' else ''
+    """ไฮไลต์ช่องสถานะเกียรติบัตรในตารางสรุปของ Admin: ผ่าน 100% สีทอง, ผ่าน 80% สีเขียว"""
+    if not isinstance(val, str) or 'ผ่านเกณฑ์' not in val:
+        return ''
+    if '100%' in val:
+        return 'color: #92400e; font-weight: bold; background-color: #fef3c7;'
+    return 'color: #047857; font-weight: bold; background-color: #ecfdf5;'
 
 
 def make_streak_style(target):

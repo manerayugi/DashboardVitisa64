@@ -9,32 +9,42 @@ from ui.styles import apply_styles, style_status, style_total_sessions
 
 
 def _render_certification_banner(user_stats):
-    """แถบแสดงสถานะเกียรติบัตร: ยินดีถ้าผ่านแล้ว, หรือ progress bar ไปสู่เป้าหมายถ้ายังไม่ผ่าน"""
-    if user_stats['is_certified']:
-        st.success(
-            "🎉 **ขอแสดงความยินดี!** ท่านผ่านเกณฑ์รับเกียรติบัตรแล้ว "
-            f"(ทำต่อเนื่องครบ {config.CERT_TARGET_STREAK} วัน และสะสมครบ {config.CERT_TARGET_MINUTES_IN_30D} นาทีสำเร็จ)",
-            icon="🏆",
+    """แถบแสดงสถานะเกียรติบัตร: แสดงความยินดีตามระดับที่ผ่าน หรือความคืบหน้าใน 30 วันล่าสุดถ้ายังไม่ผ่าน"""
+    target = config.CERT_TARGET_MINUTES_IN_30D
+    full = config.CERT_FULL_MINUTES_IN_30D
+    days = config.CERT_TARGET_STREAK
+    level = user_stats['cert_level']
+
+    if level is None:
+        recent = user_stats['recent_30d_minutes']
+        st.markdown(
+            f"**เป้าหมายเกียรติบัตร:** สะสมให้ครบ {target} นาที ภายในช่วง {days} วัน "
+            f"(ทำต่อเนื่องครบ {days} วันจะได้เครื่องหมาย 🔥 เพิ่ม)"
         )
-        # โชว์ลูกโป่งครั้งเดียวต่อ session กันไม่ให้เด้งซ้ำทุกครั้งที่หน้าจอ rerun
-        if 'balloons_shown' not in st.session_state:
-            st.balloons()
-            st.session_state['balloons_shown'] = True
+        st.progress(min(recent / target, 1.0))
+        st.caption(f"{days} วันล่าสุดสะสมได้ {recent:,} นาที อีกเพียง **{target - recent:,}** นาทีก็ผ่านเกณฑ์แล้ว สู้ๆ ครับ 🙏")
         return
 
-    st.markdown(f"**เป้าหมายเกียรติบัตร:** ทำต่อเนื่อง {config.CERT_TARGET_STREAK} วัน และสะสมเวลาให้ครบ {config.CERT_TARGET_MINUTES_IN_30D} นาที")
-    if user_stats['max_streak_days'] < config.CERT_TARGET_STREAK:
-        # ยังไม่ครบวันต่อเนื่อง -> โชว์ progress ของ streak ก่อน
-        progress_val = min(user_stats['max_streak_days'] / config.CERT_TARGET_STREAK, 1.0)
-        st.progress(progress_val)
-        remaining_days = config.CERT_TARGET_STREAK - user_stats['max_streak_days']
-        st.caption(f"🔥 ขาดความต่อเนื่องอีกเพียง **{remaining_days}** วัน")
+    if level == config.CERT_LEVEL_100:
+        message = f"🎉 **สุดยอด!** ท่านปฏิบัติต่อเนื่องครบ {days} วัน ทุกรอบ ทุกวัน ({full} นาที) ผ่านเกณฑ์ 100%"
+        next_step = None
+    elif level == config.CERT_LEVEL_80_STREAK:
+        message = f"🎉 **ยอดเยี่ยม!** ท่านปฏิบัติต่อเนื่องครบ {days} วัน สะสม {target} นาทีขึ้นไป ผ่านเกณฑ์ 80% 🔥"
+        next_step = f"⭐ ทำครบ 3 รอบทุกวัน ต่อเนื่อง {days} วัน ({full} นาที) เพื่อผ่านเกณฑ์ 100%"
     else:
-        # ครบวันต่อเนื่องแล้ว -> โชว์ progress ของนาทีสะสมในช่วงนั้น
-        progress_val = min(user_stats['cert_window_minutes'] / config.CERT_TARGET_MINUTES_IN_30D, 1.0)
-        st.progress(progress_val)
-        remaining_minutes = config.CERT_TARGET_MINUTES_IN_30D - user_stats['cert_window_minutes']
-        st.caption(f"🔥 ทำต่อเนื่องครบ {config.CERT_TARGET_STREAK} วันแล้ว! ขาดเวลาสะสมอีกเพียง **{remaining_minutes}** นาที")
+        message = f"🎉 **ขอแสดงความยินดี!** ท่านสะสมครบ {target} นาทีภายใน {days} วัน ผ่านเกณฑ์ 80% รับเกียรติบัตร"
+        next_step = (
+            f"🔥 ทำต่อเนื่องครบ {days} วัน เพื่อรับเครื่องหมายต่อเนื่อง "
+            f"(ต่อเนื่องสูงสุดของท่านตอนนี้ {user_stats['max_streak_days']:,} วัน)"
+        )
+
+    st.success(message, icon="🏆")
+    if next_step:
+        st.caption(next_step)
+    # โชว์ลูกโป่งครั้งเดียวต่อ session กันไม่ให้เด้งซ้ำทุกครั้งที่หน้าจอ rerun
+    if 'balloons_shown' not in st.session_state:
+        st.balloons()
+        st.session_state['balloons_shown'] = True
 
 
 def _render_history_table(user_log):

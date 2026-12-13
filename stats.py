@@ -2,7 +2,7 @@
 
 หัวใจของไฟล์นี้คือ calculate_user_stats() ซึ่งหาว่าผู้ปฏิบัติแต่ละคน:
 1. ทำต่อเนื่องกันสูงสุดกี่วัน (Max Streak)
-2. เคยมีช่วง 30 วันติดต่อกันที่สะสมนาทีครบเกณฑ์เกียรติบัตรหรือยัง (Certification Window)
+2. ผ่านเกณฑ์เกียรติบัตรระดับไหน (100% / 80% + ต่อเนื่อง / 80%) ดูนิยามใน config.CERT_*
 """
 import pandas as pd
 
@@ -26,9 +26,9 @@ def _empty_user_stats(user_log, total_minutes=0, total_days=0):
         "total_minutes": total_minutes, "total_days": total_days,
         "max_streak_days": 0, "minutes_in_max_streak": 0,
         "max_streak_period": "-",
-        "is_certified": False, "cert_window_minutes": 0,
+        "is_certified": False, "cert_level": None, "cert_window_minutes": 0,
         "cert_window_start": "-", "cert_window_end": "-",
-        "first_certified_date": None,
+        "first_certified_date": None, "recent_30d_minutes": 0,
         "last_active_date": None, "days_since_last_practice": None,
         "log_data": user_log
     }
@@ -70,45 +70,54 @@ def _find_max_streak(daily_full):
     return max_streak, max_streak_mins, max_start, max_end
 
 
-def _find_cert_window(daily_full, min_date, max_date):
-    """หาช่วง 30 วัน (rolling window) ที่ทำต่อเนื่องครบและสะสมนาทีได้มากที่สุด
+def _find_cert_level(daily_full):
+    """หาระดับเกียรติบัตรสูงสุดที่ทำได้ จากทุกช่วง 30 วัน (rolling window) ในประวัติ
 
-    เกณฑ์ผ่าน: ต้องมีช่วง 30 วันติดต่อกันที่ทำทุกวัน (ไม่ขาด) และนาทีรวมในช่วงนั้น >= 360
-    ถ้ามีหลายช่วงที่นาทีเท่ากัน จะเลือกช่วงที่จบเร็วที่สุด (เกิดขึ้นก่อน)
-    คืนค่า (is_certified, นาทีในช่วงที่ดีที่สุด, วันเริ่ม, วันสิ้นสุด, วันที่ผ่านเกณฑ์ครั้งแรก)
+    ช่วงแรกของประวัติที่ยังไม่ครบ 30 วันก็นับด้วย (min_periods=1) เพราะยังอยู่ภายใน 30 วันอยู่ดี
+    คนที่สะสมครบ 360 นาทีได้เร็วกว่า 30 วันจึงผ่านเกณฑ์ 80% ได้ทันที
+    คืนค่า (ระดับหรือ None, นาทีในช่วงที่แสดง, วันเริ่ม, วันสิ้นสุด, วันที่ผ่านเกณฑ์ครั้งแรก)
+
+    ช่วงที่แสดง: ถ้าผ่าน = ช่วงที่ได้นาทีมากที่สุดในบรรดาช่วงที่ผ่านระดับนั้น, ถ้ายังไม่ผ่าน = ช่วงที่ได้นาทีมากที่สุด
+    ถ้ามีหลายช่วงที่นาทีเท่ากัน เลือกช่วงที่จบเร็วที่สุด (เกิดขึ้นก่อน)
     """
-    if len(daily_full) < config.CERT_TARGET_STREAK:
-        # ประวัติสั้นกว่า 30 วัน: ยังตัดสินไม่ได้ว่าผ่านเกณฑ์ แต่โชว์นาทีสะสมทั้งหมดเป็นความคืบหน้า
-        if daily_full.sum() > 0:
-            cert_minutes = int(daily_full.sum() * 5)
-            return False, cert_minutes, min_date.strftime("%d/%m/%Y"), max_date.strftime("%d/%m/%Y"), None
-        return False, 0, "-", "-", None
+    window = config.CERT_TARGET_STREAK
+    minutes_rolling = (daily_full * 5).rolling(window=window, min_periods=1).sum()
+    full_streak = (daily_full > 0).rolling(window=window).sum() == window
 
-    active_days_rolling = (daily_full > 0).rolling(window=config.CERT_TARGET_STREAK).sum()
-    minutes_rolling = (daily_full * 5).rolling(window=config.CERT_TARGET_STREAK).sum()
-    perfect_streaks = (active_days_rolling == config.CERT_TARGET_STREAK)
+    levels = [
+        (config.CERT_LEVEL_100, full_streak & (minutes_rolling >= config.CERT_FULL_MINUTES_IN_30D)),
+        (config.CERT_LEVEL_80_STREAK, full_streak & (minutes_rolling >= config.CERT_TARGET_MINUTES_IN_30D)),
+        (config.CERT_LEVEL_80, minutes_rolling >= config.CERT_TARGET_MINUTES_IN_30D),
+    ]
+    cert_level, candidates = None, minutes_rolling
+    for level, qualified in levels:
+        if qualified.any():
+            cert_level, candidates = level, minutes_rolling[qualified]
+            break
 
-    # เลือก pool ของช่วงที่จะพิจารณา: ช่วงที่ทำครบ 30 วันเป๊ะ ถ้ามี, ไม่งั้นดูช่วงที่ดีที่สุดเท่าที่มี (เพื่อโชว์ progress)
-    candidate_minutes = minutes_rolling[perfect_streaks] if perfect_streaks.any() else minutes_rolling
-    max_val = candidate_minutes.max()
-
+    max_val = candidates.max()
     if pd.isna(max_val) or max_val <= 0:
-        return False, 0, "-", "-", None
+        return None, 0, "-", "-", None
 
-    # ใช้ .index[0] เพื่อดึงกรอบเวลาแรกสุดที่ทำคะแนนได้เท่ากับ max_val
-    best_end_date = candidate_minutes[candidate_minutes == max_val].index[0]
-    best_start_date = best_end_date - pd.Timedelta(days=config.CERT_TARGET_STREAK - 1)
-    cert_minutes = int(max_val)
-    is_certified = perfect_streaks.any() and cert_minutes >= config.CERT_TARGET_MINUTES_IN_30D
+    best_end_date = candidates[candidates == max_val].index[0]
+    best_start_date = max(best_end_date - pd.Timedelta(days=window - 1), daily_full.index[0])
 
-    # วันที่ผ่านเกณฑ์ครั้งแรก: วันแรกสุดที่ต่อเนื่องครบ 30 วัน "และ" นาทีสะสมครบ 360 พร้อมกัน
-    # ต่างจาก best_end_date ด้านบนซึ่งเป็นช่วงที่ "นาทีสะสมเยอะสุด" ซึ่งอาจเกิดขึ้นทีหลังกว่าครั้งแรกที่ผ่านเกณฑ์จริงๆ
+    # วันที่ผ่านเกณฑ์ครั้งแรก = วันแรกที่ผ่านเกณฑ์ขั้นต่ำ (80% แบบสะสม) ไม่ว่าตอนนี้จะได้ระดับไหน
+    # เพราะเป็นวันที่ได้สิทธิ์รับเกียรติบัตร (ระดับที่สูงกว่าอาจทำได้ทีหลัง)
     first_certified_date = None
-    if is_certified:
-        qualified = perfect_streaks & (minutes_rolling >= config.CERT_TARGET_MINUTES_IN_30D)
-        first_certified_date = qualified[qualified].index.min()
+    if cert_level is not None:
+        passed = minutes_rolling >= config.CERT_TARGET_MINUTES_IN_30D
+        first_certified_date = passed[passed].index.min()
 
-    return is_certified, cert_minutes, best_start_date.strftime("%d/%m/%Y"), best_end_date.strftime("%d/%m/%Y"), first_certified_date
+    return (cert_level, int(max_val), best_start_date.strftime("%d/%m/%Y"),
+            best_end_date.strftime("%d/%m/%Y"), first_certified_date)
+
+
+def _recent_window_minutes(daily_series, as_of_date):
+    """นาทีสะสมใน 30 วันล่าสุด นับถึงวันอ้างอิง ใช้แสดงความคืบหน้าของคนที่ยังไม่ผ่านเกณฑ์"""
+    window_start = as_of_date.normalize() - pd.Timedelta(days=config.CERT_TARGET_STREAK - 1)
+    in_window = (daily_series.index >= window_start) & (daily_series.index <= as_of_date.normalize())
+    return int(daily_series[in_window].sum() * 5)
 
 
 def calculate_monthly_actual(df_log, user_name, as_of_date=None):
@@ -163,7 +172,7 @@ def calculate_users_monthly_table(df_log, all_users, as_of_date=None):
 
 
 def calculate_user_stats(df_log, user_name, as_of_date=None):
-    """คำนวณสถิติของผู้ปฏิบัติ 1 คน ตามเกณฑ์เกียรติบัตร: ต่อเนื่อง 30 วัน + นาทีสะสม >= 360 ในช่วงนั้น"""
+    """คำนวณสถิติของผู้ปฏิบัติ 1 คน และระดับเกียรติบัตรที่ทำได้ (ดูนิยามระดับใน config.CERT_*)"""
     as_of_date = as_of_date or pd.Timestamp.now(tz=config.TZ_TH).tz_localize(None)
     user_log = df_log[df_log['เลือกชื่อผู้ปฏิบัติ'] == user_name].copy()
 
@@ -194,9 +203,7 @@ def calculate_user_stats(df_log, user_name, as_of_date=None):
     else:
         max_streak_period = "-"
 
-    is_certified, cert_window_minutes, cert_window_start, cert_window_end, first_certified_date = _find_cert_window(
-        daily_full, min_date, max_date
-    )
+    cert_level, cert_window_minutes, cert_window_start, cert_window_end, first_certified_date = _find_cert_level(daily_full)
 
     return {
         "total_minutes": total_minutes,
@@ -204,11 +211,13 @@ def calculate_user_stats(df_log, user_name, as_of_date=None):
         "max_streak_days": max_streak,
         "minutes_in_max_streak": max_streak_mins,
         "max_streak_period": max_streak_period,
-        "is_certified": is_certified,
+        "is_certified": cert_level is not None,
+        "cert_level": cert_level,
         "cert_window_minutes": cert_window_minutes,
         "cert_window_start": cert_window_start,
         "cert_window_end": cert_window_end,
         "first_certified_date": first_certified_date,
+        "recent_30d_minutes": _recent_window_minutes(daily_series, as_of_date),
         "last_active_date": max_date,
         "days_since_last_practice": days_since_last_practice,
         "log_data": user_log

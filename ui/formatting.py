@@ -1,4 +1,17 @@
 """ฟังก์ชันช่วยจัดรูปแบบตัวเลขสำหรับแสดงผล ใช้ร่วมกันระหว่าง user_view, org_view, admin_view"""
+import config
+
+# ป้ายสถานะเกียรติบัตรในตาราง Admin (ผ่าน 80% แบบไหนก็ได้เกียรติบัตรเหมือนกัน จึงใช้ป้ายเดียว + 🔥 ถ้าต่อเนื่อง)
+CERT_STATUS_LABELS = {
+    config.CERT_LEVEL_100: "⭐ ผ่านเกณฑ์ 100%",
+    config.CERT_LEVEL_80_STREAK: "🏆 ผ่านเกณฑ์ 80% 🔥 ต่อเนื่อง 30 วัน",
+    config.CERT_LEVEL_80: "🏆 ผ่านเกณฑ์ 80%",
+}
+CERT_STATUS_PENDING = "⏳ กำลังสะสม"
+
+
+def cert_status_label(cert_level):
+    return CERT_STATUS_LABELS.get(cert_level, CERT_STATUS_PENDING)
 
 
 def format_days_since(days):

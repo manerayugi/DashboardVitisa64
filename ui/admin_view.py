@@ -3,7 +3,8 @@ import pandas as pd
 import streamlit as st
 
 import stats
-from ui.formatting import as_nullable_int
+import config
+from ui.formatting import as_nullable_int, cert_status_label
 from ui.styles import apply_styles, highlight_certified, style_streak_days
 
 
@@ -20,32 +21,32 @@ def _collect_all_usernames(df_reg, df_log):
 def _build_summary_table(df_log, all_users, as_of_date):
     """สร้างตารางสรุปสถิติรายบุคคล 1 แถวต่อ 1 คน สำหรับตาราง Admin"""
     summary_data = []
-    cert_achievers = 0
+    level_counts = {config.CERT_LEVEL_100: 0, config.CERT_LEVEL_80_STREAK: 0, config.CERT_LEVEL_80: 0}
 
     for user in all_users:
         if str(user).strip() == "":
             continue
         user_stats = stats.calculate_user_stats(df_log, user, as_of_date)
-        if user_stats['is_certified']:
-            cert_achievers += 1
+        if user_stats['cert_level'] in level_counts:
+            level_counts[user_stats['cert_level']] += 1
 
         best_period = f"{user_stats['cert_window_start']} - {user_stats['cert_window_end']}" if user_stats['cert_window_start'] != "-" else "-"
 
         summary_data.append({
             'ชื่อ-นามสกุล': user,
-            'สถานะเกียรติบัตร': '🏆 ผ่านเกณฑ์' if user_stats['is_certified'] else '⏳ กำลังสะสม',
+            'สถานะเกียรติบัตร': cert_status_label(user_stats['cert_level']),
             'วันที่ผ่านเกณฑ์ครั้งแรก': user_stats['first_certified_date'],
             'นาทีสะสม (รวม)': user_stats['total_minutes'],
             'จำนวนวันที่ทำ (รวม)': user_stats['total_days'],
             'ต่อเนื่องสูงสุด (วัน)': user_stats['max_streak_days'],
             'นาทีสูงสุด (รอบ 30 วัน)': user_stats['cert_window_minutes'],
-            'รอบ 30 วันที่ผ่านเกณฑ์': best_period,
+            'รอบ 30 วันที่ดีที่สุด': best_period,
             'ช่วงวันที่ทำต่อเนื่อง': user_stats['max_streak_period'],
             'นาทีรวมช่วงต่อเนื่อง': user_stats['minutes_in_max_streak'],
             'ไม่ได้ทำสมาธิมา (วัน)': user_stats['days_since_last_practice'],
         })
 
-    return summary_data, cert_achievers
+    return summary_data, level_counts
 
 
 def _render_summary_table(summary_data, monthly_table):
@@ -80,7 +81,8 @@ def admin_dashboard(df_reg, df_log, as_of_date):
     total_registered = len(df_reg['ชื่อ_นามสกุล'].dropna().unique()) if not df_reg.empty else 0
 
     all_users = _collect_all_usernames(df_reg, df_log)
-    summary_data, cert_achievers = _build_summary_table(df_log, all_users, as_of_date)
+    summary_data, level_counts = _build_summary_table(df_log, all_users, as_of_date)
+    cert_achievers = sum(level_counts.values())
     monthly_table = stats.calculate_users_monthly_table(df_log, all_users, as_of_date)
 
     c1, c2, c3, c4 = st.columns(4)
@@ -92,6 +94,11 @@ def admin_dashboard(df_reg, df_log, as_of_date):
         st.metric(label="🌟 นาทีสะสมรวม", value=f"{admin_stats['total_minutes']:,} นาที")
     with c4:
         st.metric(label="🏆 ผ่านเกณฑ์แล้ว", value=f"{cert_achievers:,} คน")
+        st.caption(
+            f"⭐ 100%: {level_counts[config.CERT_LEVEL_100]:,} · "
+            f"🔥 80% ต่อเนื่อง: {level_counts[config.CERT_LEVEL_80_STREAK]:,} · "
+            f"🏆 80%: {level_counts[config.CERT_LEVEL_80]:,}"
+        )
 
     st.divider()
     st.subheader("📋 ตารางสรุปข้อมูลสถิติผู้เข้าร่วมโครงการ")
