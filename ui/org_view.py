@@ -9,6 +9,13 @@ from ui.formatting import as_nullable_int, format_days_since
 from ui.styles import apply_styles, make_streak_style
 
 
+BEST_WINDOW_COL = f"วันที่ทำสูงสุดใน {config.ORG_WINDOW_BUSINESS_DAYS} วันทำการ"
+CRITERIA_TEXT = (
+    f"เกณฑ์ผ่าน: มีช่วง {config.ORG_WINDOW_BUSINESS_DAYS} วันทำการใดก็ได้ ที่ส่งรายงานอย่างน้อย {config.ORG_TARGET_DAYS} วัน "
+    "(ขาดได้ ไม่ต้องติดกัน) · วันทำการ = จันทร์-ศุกร์ ไม่รวมวันหยุดนักขัตฤกษ์ · ถ้าทำเสาร์-อาทิตย์/วันหยุดก็นับรวมด้วย"
+)
+
+
 def _collect_all_companies(df_org_log, df_org_reg):
     """รวมรายชื่อบริษัทจากทั้งทะเบียนและฟอร์มบันทึกผล (เผื่อมีบริษัทที่บันทึกผลไว้แต่ตกทะเบียน หรือกลับกัน)"""
     companies = set()
@@ -31,8 +38,9 @@ def _build_summary_table(df_org_log, df_org_reg, as_of_date):
             'คนสมัคร': company_stats['registered_people'],
             'วันที่ปฏิบัติ (รวม)': company_stats['total_days_done'],
             'นาทีสะสม (รวม)': company_stats['total_minutes'],
+            BEST_WINDOW_COL: company_stats['best_window_days'],
+            'ช่วงที่ดีที่สุด': company_stats['best_window_period'],
             'ต่อเนื่องสูงสุด (วัน)': company_stats['max_streak_days'],
-            'ช่วงต่อเนื่องสูงสุด': company_stats['max_streak_period'],
             'วันที่ผ่านเกณฑ์ครั้งแรก': company_stats['first_qualified_date'],
             'วันที่ทำล่าสุด': company_stats['last_active_date'],
             'ไม่ได้ทำสมาธิมา (วัน)': company_stats['days_since_last_active'],
@@ -72,13 +80,20 @@ def _render_company_detail(df_org_log, company_name, registered_people, as_of_da
     with c3:
         st.metric("🌟 นาทีสะสม (รวม)", f"{company_stats['total_minutes']:,} นาที")
     with c4:
-        st.metric("🔥 ต่อเนื่องสูงสุด", f"{company_stats['max_streak_days']:,} วัน",
-                   delta=company_stats['max_streak_period'], delta_color="off")
+        st.metric(f"🏅 สูงสุดใน {config.ORG_WINDOW_BUSINESS_DAYS} วันทำการ",
+                  f"{company_stats['best_window_days']:,} / {config.ORG_TARGET_DAYS} วัน",
+                  delta=company_stats['best_window_period'], delta_color="off")
     with c5:
         status = "✅ ผ่านเกณฑ์แล้ว" if company_stats['is_qualified'] else "⏳ ยังไม่ผ่านเกณฑ์"
         st.metric("สถานะ", status)
+        st.caption(f"🔥 ต่อเนื่องสูงสุด {company_stats['max_streak_days']:,} วัน")
     with c6:
         st.metric("⏳ ไม่ได้ทำสมาธิมา", format_days_since(company_stats['days_since_last_active']))
+
+    if not company_stats['is_qualified']:
+        recent, target = company_stats['recent_window_days'], config.ORG_TARGET_DAYS
+        st.progress(min(recent / target, 1.0),
+                    text=f"{config.ORG_WINDOW_BUSINESS_DAYS} วันทำการล่าสุด ทำแล้ว {recent} จาก {target} วัน")
 
     active_dates = set(df_org_log[df_org_log['บริษัท'] == company_name]['วันที่ทำ'].dt.date)
     render_company_calendar(active_dates, as_of_date.date(), start_date)
@@ -93,7 +108,7 @@ def _render_company_detail(df_org_log, company_name, registered_people, as_of_da
 
 
 def org_dashboard(df_org_log, df_org_reg, as_of_date, start_date=None):
-    """แดชบอร์ดภาพรวมองค์กรภายนอก: เกณฑ์ทำต่อเนื่อง 24 วันทำการ (เสาร์-อาทิตย์ไม่ทำไม่ถือว่าขาด)
+    """แดชบอร์ดภาพรวมองค์กรภายนอก: เกณฑ์ผ่านดู CRITERIA_TEXT / org_stats.calculate_company_stats
 
     as_of_date/start_date = วันอ้างอิงและวันเริ่มของโครงการที่เลือก (ดู projects.py)
     """
@@ -130,11 +145,11 @@ def org_dashboard(df_org_log, df_org_reg, as_of_date, start_date=None):
         st.dataframe(org_monthly_table, use_container_width=True, hide_index=True)
 
     st.divider()
-    st.caption(f"เกณฑ์ความต่อเนื่อง: ทำต่อเนื่อง {config.ORG_STREAK_TARGET} วันทำการ (เสาร์-อาทิตย์ไม่ทำไม่ถือว่าขาด แต่ถ้าทำก็นับรวมด้วย)")
+    st.caption(CRITERIA_TEXT)
 
     df_summary = _build_summary_table(df_org_log, df_org_reg, as_of_date)
     styled_summary = apply_styles(df_summary, [
-        (make_streak_style(config.ORG_STREAK_TARGET), ['ต่อเนื่องสูงสุด (วัน)']),
+        (make_streak_style(config.ORG_TARGET_DAYS), [BEST_WINDOW_COL]),
     ])
 
     st.caption("💡 คลิกเลือกแถวบริษัทในตาราง เพื่อดูรายละเอียดด้านล่าง")

@@ -37,7 +37,7 @@ def highlight_certified(val):
 def make_streak_style(target):
     """สร้างฟังก์ชันไล่เฉดสีตามจำนวนวันต่อเนื่องสูงสุด เทียบกับเป้าหมายที่กำหนด (สัดส่วน ~33%/67% ของเป้าหมาย)
 
-    ใช้ร่วมกันได้ทั้งเกียรติบัตรสมาธิรายบุคคล (config.CERT_TARGET_STREAK) และ streak องค์กร (config.ORG_STREAK_TARGET)
+    ใช้ร่วมกันได้ทั้งเกียรติบัตรสมาธิรายบุคคล (config.CERT_TARGET_STREAK) และ วันที่ทำขององค์กร (config.ORG_TARGET_DAYS)
     """
     def _style(val):
         try:

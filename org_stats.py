@@ -1,12 +1,13 @@
-"""คำนวณความต่อเนื่อง (Streak) รายบริษัทของฟอร์มบันทึกผลองค์กรภายนอก
+"""คำนวณเกณฑ์ผ่านรายบริษัทของฟอร์มบันทึกผลองค์กรภายนอก
 
-หัวใจของไฟล์นี้คือ calculate_company_stats() ซึ่งนับ "วันทำการต่อเนื่อง" ที่บริษัทมีคนส่งฟอร์ม
-อย่างน้อย 1 ครั้ง เกณฑ์ผ่านคือสะสมให้ครบ config.ORG_STREAK_TARGET วัน โดยวันเสาร์-อาทิตย์ที่ไม่ได้ทำ
-จะไม่ทำให้ streak ขาด แต่ถ้าทำก็นับรวมเป็นวันต่อเนื่องด้วย (เช่น ทำจันทร์-เสาร์ นับเป็น 6 วัน ไม่ใช่ 5)
+หัวใจของไฟล์นี้คือ calculate_company_stats() เกณฑ์ผ่าน: มีช่วง config.ORG_WINDOW_BUSINESS_DAYS วันทำการใดก็ได้
+ที่บริษัทมีคนส่งรายงานอย่างน้อย config.ORG_TARGET_DAYS วัน (ขาดได้ ไม่ต้องติดกัน)
+วันทำการ = จันทร์-ศุกร์ที่ไม่ใช่วันหยุดนักขัตฤกษ์ ส่วนเสาร์-อาทิตย์/วันหยุดที่ไม่ได้ทำจะถูกข้ามไป แต่ถ้าทำก็นับรวมด้วย
 """
 import pandas as pd
 
 import config
+from holidays_th import TH_PUBLIC_HOLIDAYS
 
 
 def _empty_company_stats(registered_people=0):
@@ -16,11 +17,25 @@ def _empty_company_stats(registered_people=0):
         "total_days_done": 0,
         "max_streak_days": 0,
         "max_streak_period": "-",
+        "best_window_days": 0,
+        "best_window_period": "-",
+        "recent_window_days": 0,
         "is_qualified": False,
         "first_qualified_date": None,
         "last_active_date": None,
         "days_since_last_active": None,
     }
+
+
+def is_business_day(date):
+    """วันทำการขององค์กร = จันทร์-ศุกร์ ที่ไม่ใช่วันหยุดราชการ (holidays_th.TH_PUBLIC_HOLIDAYS)"""
+    date = pd.Timestamp(date)
+    return date.weekday() < 5 and date.date() not in TH_PUBLIC_HOLIDAYS
+
+
+def _format_period(start, end):
+    start_str, end_str = start.strftime("%d/%m/%Y"), end.strftime("%d/%m/%Y")
+    return f"{start_str} - {end_str}" if start != end else start_str
 
 
 def calculate_org_summary(df_org_log, df_org_reg, as_of_date=None):
@@ -192,58 +207,58 @@ def calculate_org_monthly_table(df_org_log, df_org_reg, future_periods, as_of_da
 
 
 def calculate_company_stats(df_org, company_name, registered_people=0, as_of_date=None):
-    """คำนวณสถิติของบริษัท 1 แห่ง: ยอดสมัคร/วันที่ปฏิบัติ/นาทีสะสม และความต่อเนื่อง (streak)
+    """คำนวณสถิติของบริษัท 1 แห่ง: ยอดสมัคร/วันที่ปฏิบัติ/นาทีสะสม และเกณฑ์ผ่าน
 
     นาทีสะสม: คนที่ส่งฟอร์มมีหน้าที่รายงานแทนทั้งบริษัท ไม่ใช่รายงานแค่ตัวเอง ดังนั้น 1 วันที่มีคนส่งฟอร์ม (ไม่ว่ากี่คน)
     ถือว่า "ทั้งบริษัท" ทำวันนั้น = จำนวนคนที่สมัคร x ORG_MINUTES_PER_PERSON_DAY นาที แล้วรวมทุกวันที่ทำ
 
-    ไล่ทีละวันตามลำดับเวลา: วันทำการ (จันทร์-ศุกร์) ต้องทำถึงจะนับต่อเนื่อง ขาดวันใดวันหนึ่ง
-    streak ขาดทันที ส่วนเสาร์-อาทิตย์ข้ามได้โดยไม่กระทบ streak แต่ถ้าทำก็ยังนับรวมเป็นวันต่อเนื่อง
+    เกณฑ์ผ่าน: เรียง "วันที่นับ" = วันทำการทุกวัน + วันหยุดที่ทำ (วันหยุดที่ไม่ได้ทำถูกข้ามไป)
+    แล้วเลื่อนช่วงทีละ ORG_WINDOW_BUSINESS_DAYS วันที่นับ ถ้ามีช่วงไหนทำ >= ORG_TARGET_DAYS วัน ถือว่าผ่าน
+    ต่อเนื่องสูงสุด (ข้อมูลประกอบ ไม่ใช้ตัดสินผ่าน): จำนวนวันที่นับติดกันที่ทำทุกวัน
     """
     as_of_date = as_of_date or pd.Timestamp.now(tz=config.TZ_TH).tz_localize(None)
     company_log = df_org[df_org['บริษัท'] == company_name]
     if company_log.empty:
         return _empty_company_stats(registered_people)
 
-    active_dates = set(company_log['วันที่ทำ'].dt.date)
+    active_dates = set(company_log['วันที่ทำ'].dt.normalize())
     min_date, max_date = company_log['วันที่ทำ'].min(), company_log['วันที่ทำ'].max()
-    full_range = pd.date_range(start=min_date, end=max_date)
+    # ขยายถึงวันอ้างอิง เพื่อให้ "ช่วงล่าสุด" นับวันทำการที่ยังไม่ได้ทำหลังวันที่ทำล่าสุดด้วย
+    end_date = max(max_date.normalize(), as_of_date.normalize())
+    counted_days = [d for d in pd.date_range(min_date.normalize(), end_date) if d in active_dates or is_business_day(d)]
+    done = pd.Series([d in active_dates for d in counted_days], index=counted_days).astype(int)
 
-    streak = 0
-    streak_start = None
+    window = config.ORG_WINDOW_BUSINESS_DAYS
+    rolling_done = done.rolling(window=window, min_periods=1).sum()
+    best_days = int(rolling_done.max())
+    best_end = rolling_done[rolling_done == best_days].index[0]
+    best_start = done.index[max(done.index.get_loc(best_end) - window + 1, 0)]
+    qualified = rolling_done[rolling_done >= config.ORG_TARGET_DAYS]
+    first_qualified_date = qualified.index.min() if not qualified.empty else None
+
+    # ต่อเนื่องสูงสุด: ทำติดกันทุกวันที่นับ (วันหยุดที่ไม่ได้ทำไม่ทำให้ขาด เพราะไม่อยู่ใน counted_days)
+    streak, streak_start = 0, None
     max_streak, max_start, max_end = 0, None, None
-    first_qualified_date = None
-
-    for date in full_range:
-        is_active = date.date() in active_dates
-        is_weekend = date.weekday() >= 5  # 5 = เสาร์, 6 = อาทิตย์
-
-        if is_active:
+    for date, is_done in done.items():
+        if is_done:
             if streak == 0:
                 streak_start = date
             streak += 1
             if streak > max_streak:
                 max_streak, max_start, max_end = streak, streak_start, date
-            if streak >= config.ORG_STREAK_TARGET and first_qualified_date is None:
-                first_qualified_date = date
-        elif not is_weekend:
-            # วันทำการที่ขาด -> streak ขาดทันที
+        else:
             streak = 0
-            streak_start = None
-        # เสาร์-อาทิตย์ที่ไม่ได้ทำ: ไม่ทำอะไร (streak คงเดิม ไม่ขาดไม่เพิ่ม)
-
-    max_streak_period = "-"
-    if max_streak > 0:
-        start_str, end_str = max_start.strftime("%d/%m/%Y"), max_end.strftime("%d/%m/%Y")
-        max_streak_period = f"{start_str} - {end_str}" if max_streak > 1 else start_str
 
     return {
         "registered_people": registered_people,
         "total_minutes": len(active_dates) * registered_people * config.ORG_MINUTES_PER_PERSON_DAY,
         "total_days_done": len(active_dates),
         "max_streak_days": max_streak,
-        "max_streak_period": max_streak_period,
-        "is_qualified": max_streak >= config.ORG_STREAK_TARGET,
+        "max_streak_period": _format_period(max_start, max_end) if max_streak > 0 else "-",
+        "best_window_days": best_days,
+        "best_window_period": _format_period(best_start, best_end),
+        "recent_window_days": int(rolling_done.iloc[-1]),
+        "is_qualified": first_qualified_date is not None,
         "first_qualified_date": first_qualified_date,
         "last_active_date": max_date,
         # .normalize() ตัดเวลาออกก่อนลบ (as_of_date มีเวลาปนมาจาก pd.Timestamp.now())

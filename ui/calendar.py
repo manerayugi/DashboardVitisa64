@@ -4,6 +4,8 @@ import datetime
 
 import streamlit as st
 
+import org_stats
+
 # สีของแต่ละช่องวันในปฏิทิน: (พื้นหลัง, ขอบ, ตัวอักษร, ข้อความสถานะ)
 DAY_STYLE_DONE = ("#ecfdf5", "#10b981", "#047857", "ครบ 3 ครั้ง")
 DAY_STYLE_PARTIAL_TEMPLATE = ("#fefce8", "#eab308", "#a16207")  # ข้อความขึ้นกับจำนวนครั้งที่ทำ
@@ -12,7 +14,7 @@ DAY_STYLE_FUTURE = ("#ffffff", "#e5e7eb", "#d1d5db")  # วันในอนา
 
 DAY_STYLE_ORG_DONE = ("#ecfdf5", "#10b981", "#047857", "ทำแล้ว")
 DAY_STYLE_ORG_MISSED = ("#fef2f2", "#ef4444", "#b91c1c", "ขาด")
-DAY_STYLE_ORG_WEEKEND_OFF = ("#f9fafb", "#e5e7eb", "#9ca3af", "วันหยุด")  # เสาร์-อาทิตย์ที่ไม่ได้ทำ ไม่นับว่าขาด
+DAY_STYLE_ORG_WEEKEND_OFF = ("#f9fafb", "#e5e7eb", "#9ca3af", "วันหยุด")  # เสาร์-อาทิตย์/วันหยุดนักขัตฤกษ์ที่ไม่ได้ทำ ไม่นับว่าขาด
 
 
 def _in_range(current_date, start_date, as_of_date):
@@ -127,12 +129,12 @@ def render_calendar(user_log, as_of_date, start_date=None):
 
 
 def _get_org_day_style(is_active, current_date, start_date, as_of_date):
-    """เลือกสีและข้อความของช่องวันสำหรับปฏิทินองค์กร (ทำ/ไม่ทำ) เสาร์-อาทิตย์ที่ไม่ได้ทำไม่ถือว่าขาด"""
+    """เลือกสีและข้อความของช่องวันสำหรับปฏิทินองค์กร (ทำ/ไม่ทำ) วันที่ไม่ใช่วันทำการ (เสาร์-อาทิตย์/วันหยุดนักขัตฤกษ์) ที่ไม่ได้ทำไม่ถือว่าขาด"""
     if is_active:
         return DAY_STYLE_ORG_DONE
     if not _in_range(current_date, start_date, as_of_date):
         return (*DAY_STYLE_FUTURE, "")
-    if current_date.weekday() >= 5:  # 5 = เสาร์, 6 = อาทิตย์
+    if not org_stats.is_business_day(current_date):
         return DAY_STYLE_ORG_WEEKEND_OFF
     return DAY_STYLE_ORG_MISSED
 
